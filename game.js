@@ -2,7 +2,7 @@
 'use strict';
 const T = THREE;
 let LAPS = 3; // per course: a course can set `laps`
-const VERSION = '2026.12.05-a'; // shown on the menu and compared between players in an online lobby
+const VERSION = '2026.12.05-b'; // shown on the menu and compared between players in an online lobby
 const FAR = 18; // metres beyond the road edge where the player counts as off course (and crawls)
 const GRASS_MAX = 6; // seconds of continuous grass before the player counts as off course
 const GATES = 14; // checkpoints around the lap; gate 0 is the start line
@@ -334,6 +334,10 @@ function buildCar(shape, mat) { // five bodies, all about the same size on the r
 const OFFICE_KEY = 'hfbracing-office';
 const loadOffice = () => { try { return localStorage.getItem(OFFICE_KEY) === '1'; } catch (e) { return false; } };
 let officeMode = loadOffice();
+// Chairs are quicker and skittish. The physics change applies to offline races only, so an online race stays fair
+// (everyone's kart there follows the normal rules); the chair looks, spinning and sounds apply everywhere.
+const CHAIR_KPH = 200, CHAIR_TOP = CHAIR_KPH / 3, CHAIR_BOOST = 58 * CHAIR_TOP / 40; // the speedo shows m/s x 3
+const chairPhysics = () => officeMode && !online.on;
 const OC = {
   plastic: new T.MeshLambertMaterial({ color: 0x2a2e38 }), trousers: new T.MeshLambertMaterial({ color: 0x27304a }),
   shoe: new T.MeshLambertMaterial({ color: 0x120f0e }), hair: new T.MeshLambertMaterial({ color: 0x4a2f1c }),
@@ -431,23 +435,31 @@ const FALLOFF_BASE = 5, FALLOFF_RATE = 1.1;
 function step(r, inp, dt) {
   if (r.finished) { inp = { steer: 0, gas: false, brake: false, drift: false }; r.speed = Math.max(0, r.speed - 26 * dt); r.boost = 0; r.drift = 0; }
   const off = r.dist > HALF + 1.2;
-  let vmax = 40 * (r.kind === 'bot' ? r.cc : 1);
+  const ch = chairPhysics(), ak = ch ? 1.6 : 1; // ak: a chair gets up to speed and stops more briskly
+  let vmax = (ch ? CHAIR_TOP : 40) * (r.kind === 'bot' ? r.cc : 1);
   const boosting = r.boost > 0;
-  if (boosting) { vmax = 58; r.boost -= dt; }
+  if (boosting) { vmax = ch ? CHAIR_BOOST : 58; r.boost -= dt; }
   else if (off) vmax *= 0.5;
   if (r.dist > HALF + FAR) vmax = Math.min(vmax, 9); // far from the road you are crawling; see checkLost()
-  if (inp.gas) { if (r.speed < vmax) r.speed = Math.min(vmax, r.speed + (boosting ? 70 : 26) * dt); } // no acceleration above the limit, so a boost can fade out smoothly
-  else if (inp.brake) r.speed -= (r.speed > 0 ? 55 : 20) * dt;
-  else r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), 10 * dt);
+  if (inp.gas) { if (r.speed < vmax) r.speed = Math.min(vmax, r.speed + (boosting ? 70 : 26) * ak * dt); } // no acceleration above the limit, so a boost can fade out smoothly
+  else if (inp.brake) r.speed -= (r.speed > 0 ? 55 : 20) * ak * dt;
+  else r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), 10 * ak * dt);
   if (r.speed > vmax) { // boost fade-out on the road is gradual; grass still bites quickly
     const over = r.speed - vmax;
     r.speed -= Math.min(over, (off ? 45 : FALLOFF_BASE + over * FALLOFF_RATE) * dt);
   }
   r.speed = Math.max(r.speed, -10);
-  r.steer += (inp.steer - r.steer) * Math.min(1, 9 * dt);
+  r.steer += (inp.steer - r.steer) * Math.min(1, (ch ? 14 : 9) * dt); // chairs answer the wheel more sharply
   const drifting = inp.drift && r.speed > 16 && Math.abs(r.steer) > 0.25;
-  const rate = (drifting ? 2.8 : 2.0) * (1 - 0.35 * Math.min(1, Math.abs(r.speed) / 45));
+  const rate = (drifting ? 2.8 : 2.0) * (ch ? 1.45 : 1) * (1 - 0.35 * Math.min(1, Math.abs(r.speed) / (ch ? 70 : 45)));
   r.h += r.steer * rate * Math.min(1, Math.abs(r.speed) / 10) * (r.speed < 0 ? -1 : 1) * dt;
+  if (ch && !r.finished) { // erratic: the chair snakes about on its casters and now and then catches a wheel and swerves
+    const sp = Math.min(1, Math.abs(r.speed) / 60), ph = r.wobPh === undefined ? (r.wobPh = Math.random() * 100) : r.wobPh;
+    r.wob = (r.wob || 0) + dt * 6;
+    r.h += (Math.sin(r.wob * 0.9 + ph) * 0.6 + Math.sin(r.wob * 1.7 + ph * 1.3) * 0.4) * 0.9 * sp * dt; // a weave of a few degrees, about once a second
+    r.erT = (r.erT === undefined ? 1 + Math.random() * 3 : r.erT) - dt;
+    if (r.erT <= 0 && r.speed > 15) { r.yaw = (r.yaw || 0) + (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.6) * sp; r.erT = 1.2 + Math.random() * 3; }
+  }
   if (r.yaw) { r.h += r.yaw * dt; r.yaw *= Math.exp(-3.5 * dt); if (Math.abs(r.yaw) < 0.02) r.yaw = 0; } // wobble after a knock
   if (drifting) r.drift += dt;
   else { if (r.drift > 0.9) r.boost = Math.max(r.boost, r.drift > 1.8 ? 1.3 : 0.8); r.drift = 0; }
@@ -466,7 +478,7 @@ function bump(a, b, nx, nz, fa, fb) {
     if (!local) return;
     const fx = Math.sin(r.h), fz = Math.cos(r.h), rx = fz, rz = -fx;
     const fwd = wx * fx + wz * fz, lat = wx * rx + wz * rz, dh = clamp(Math.atan2(lat, Math.max(6, Math.abs(fwd))), -0.7, 0.7);
-    r.h += dh; r.speed = clamp((wx * Math.sin(r.h) + wz * Math.cos(r.h)) * 0.97, -10, 70);
+    r.h += dh; r.speed = clamp((wx * Math.sin(r.h) + wz * Math.cos(r.h)) * 0.97, -10, chairPhysics() ? 110 : 70);
     const side = px * rx + pz * rz; // + : hit on my right, so I am pushed round to the left
     r.yaw = clamp((r.yaw || 0) - side * closing * 0.09, -2.2, 2.2); r.steer *= 0.5;
   };
@@ -1047,7 +1059,14 @@ function makeVoice() { // a saw through a gentle low-pass for the growl, plus a 
   o1.connect(g1); g1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g);
   if (pan) { g.connect(pan); pan.connect(audio.master); } else g.connect(audio.master);
   g.gain.value = 0; o1.start(); o2.start();
-  return { o1, o2, g, pan, lp, sp: 0, boost: 0, level: 0, pn: 0 };
+  let ns = null, nf = null, nz = null; // hard wheels rumbling on the floor (only heard in chair mode)
+  try {
+    if (!noiseBuf) { noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    ns = c.createBufferSource(); nf = c.createBiquadFilter(); nz = c.createGain();
+    ns.buffer = noiseBuf; ns.loop = true; nf.type = 'bandpass'; nf.frequency.value = 600; nf.Q.value = 0.9; nz.gain.value = 0;
+    ns.connect(nf); nf.connect(nz); nz.connect(pan || audio.master); ns.start();
+  } catch (e) { ns = nf = nz = null; }
+  return { o1, o2, g, g1, g2, pan, lp, ns, nf, nz, sp: 0, boost: 0, level: 0, pn: 0, sq: 0, office: false };
 }
 function ensureAudio() {
   if (audio) { if (audio.ctx.state === 'suspended' && soundOn) audio.ctx.resume(); return; }
@@ -1081,6 +1100,34 @@ function playFanfare() { // short rising arpeggio ending on a bright chord
   [[1046.5, 0.36], [1318.5, 0.36], [1568, 0.36]].forEach(([f, at]) => tone(f, at, 1.3, 'triangle', 0.4));
   tone(2093, 0.48, 0.9, 'sine', 0.22); tone(2637, 0.6, 0.9, 'sine', 0.18);
 }
+function playWhoohoo(x, z, own) { // a rising "whoo-HOO!" through two vowel filters; every chair rider has a slightly different voice
+  if (!audio || !soundOn) return;
+  const vol = own ? 0.6 : nearVol(x, z, 0.55); if (vol < 0.04) return;
+  try {
+    const c = audio.ctx, t = c.currentTime, k = 0.85 + Math.random() * 0.5;
+    const o = c.createOscillator(), g = c.createGain(), mix = c.createGain(), f1 = c.createBiquadFilter(), f2 = c.createBiquadFilter();
+    o.type = 'sawtooth'; f1.type = 'bandpass'; f2.type = 'bandpass'; f1.frequency.value = 330; f2.frequency.value = 900; f1.Q.value = 5; f2.Q.value = 5;
+    o.frequency.setValueAtTime(190 * k, t); o.frequency.setTargetAtTime(430 * k, t, 0.09); // whoo
+    o.frequency.setTargetAtTime(330 * k, t + 0.3, 0.02); o.frequency.setTargetAtTime(540 * k, t + 0.32, 0.08); o.frequency.setTargetAtTime(360 * k, t + 0.62, 0.12); // HOO
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol * 1.6, t + 0.05); g.gain.linearRampToValueAtTime(vol * 0.4, t + 0.3);
+    g.gain.linearRampToValueAtTime(vol * 1.7, t + 0.38); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
+    o.connect(f1); o.connect(f2); f1.connect(mix); f2.connect(mix); mix.connect(g); g.connect(audio.master); o.start(t); o.stop(t + 1);
+  } catch (e) { /* sound is optional */ }
+}
+let prevRank = null, lastAnyWhoo = -9; const lastWhoo = new Map();
+function checkOvertakes() { // chair mode: when a chair passes another, the rider whoo-hoos
+  if (!officeMode || state !== 'race' || raceT < 3) { prevRank = null; lastAnyWhoo = -9; lastWhoo.clear(); return; }
+  const ord = ranking(), rank = new Map(ord.map((r, i) => [r, i]));
+  if (prevRank) for (const r of ord) {
+    const was = prevRank.get(r), live = (q) => !q.gone && !q.finished && !(q.dead > 0);
+    if (was === undefined || was <= rank.get(r) || !live(r) || raceT - (lastWhoo.get(r) ?? -9) < 2.5 || raceT - lastAnyWhoo < 0.7) continue;
+    for (const o of ord) {
+      if (o === r || !live(o) || !(prevRank.get(o) < was) || !(rank.get(o) > rank.get(r)) || Math.hypot(r.x - o.x, r.z - o.z) > 16) continue; // a real pass: o was ahead, is now behind, and is close
+      lastWhoo.set(r, raceT); lastAnyWhoo = raceT; playWhoohoo(r.x, r.z, r === player); break;
+    }
+  }
+  prevRank = rank;
+}
 function updateAudio(dt) {
   if (!audio || !soundOn) return;
   const t = audio.ctx.currentTime, quiet = state === 'lobby' || state === 'menu';
@@ -1090,20 +1137,31 @@ function updateAudio(dt) {
     let v = audio.voices.get(r);
     if (!v) { v = makeVoice(); audio.voices.set(r, v); }
     // every control value is eased in code first, so speed changes, boosts and collisions glide instead of stepping
-    const sp = Math.min(1, Math.abs(r.speed) / 45), live = !r.gone && !quiet && !(r.dead > 0), ease = (k) => Math.min(1, k * dt);
+    const sp = Math.min(1, Math.abs(r.speed) / (officeMode ? 70 : 45)), live = !r.gone && !quiet && !(r.dead > 0), ease = (k) => Math.min(1, k * dt);
     v.sp += (sp - v.sp) * ease(5); v.boost += ((r.boost > 0 ? 1 : 0) - v.boost) * ease(4);
+    if (v.office !== officeMode) { // switch the voice between the kart growl and the chair's squeaky, rattly roll
+      v.office = officeMode; v.o1.type = officeMode ? 'triangle' : 'sawtooth'; v.o2.type = officeMode ? 'square' : 'triangle';
+      v.g1.gain.value = officeMode ? 0.1 : 0.55; v.g2.gain.value = officeMode ? 0.5 : 0.8; if (!officeMode && v.nz) v.nz.gain.value = 0;
+    }
     const f = 50 + v.sp * 100 + v.boost * 12;
     const dx = r.x - camera.position.x, dz = r.z - camera.position.z, d = Math.hypot(dx, dz);
     const vol = r === player ? 0.5 : 0.55 / (1 + d * d / 260);
     const target = live ? vol * (0.35 + 0.65 * v.sp) * (r.finished && r.speed < 0.5 ? 0.4 : 1) : 0;
     v.level += (target - v.level) * ease(8);
     v.pn += ((r === player ? 0 : clamp((dx * rx + dz * rz) / (d + 6), -0.9, 0.9)) - v.pn) * ease(6);
-    v.o1.frequency.setTargetAtTime(f, t, 0.08); v.o2.frequency.setTargetAtTime(f * 0.5, t, 0.08);
-    v.lp.frequency.setTargetAtTime(380 + v.sp * 900 + v.boost * 150, t, 0.1);
+    if (officeMode) {
+      v.sq += dt * (6 + 10 * v.sp); // a wobbling squeak from a dry caster, a low rumble, and a rattle of hard wheels on the floor
+      v.o1.frequency.setTargetAtTime(520 + v.sp * 380 + Math.sin(v.sq) * 140, t, 0.05); v.o2.frequency.setTargetAtTime(30 + v.sp * 50, t, 0.08);
+      v.lp.frequency.setTargetAtTime(1400 + v.sp * 1200, t, 0.1);
+      if (v.nz) { v.nf.frequency.setTargetAtTime(350 + v.sp * 1800, t, 0.08); v.nz.gain.setTargetAtTime(v.level * (0.12 + 0.5 * v.sp) * (r.drifting ? 1.5 : 1) * (0.75 + 0.25 * Math.sin(v.sq * 5.3)), t, 0.03); }
+    } else {
+      v.o1.frequency.setTargetAtTime(f, t, 0.08); v.o2.frequency.setTargetAtTime(f * 0.5, t, 0.08);
+      v.lp.frequency.setTargetAtTime(380 + v.sp * 900 + v.boost * 150, t, 0.1);
+    }
     v.g.gain.setTargetAtTime(v.level * 0.3, t, 0.08);
     if (v.pan) v.pan.pan.setTargetAtTime(v.pn, t, 0.08);
   }
-  for (const [r, v] of audio.voices) if (!racers.includes(r)) { try { v.o1.stop(); v.o2.stop(); } catch (e) {} v.g.disconnect(); audio.voices.delete(r); }
+  for (const [r, v] of audio.voices) if (!racers.includes(r)) { try { v.o1.stop(); v.o2.stop(); if (v.ns) v.ns.stop(); } catch (e) {} v.g.disconnect(); if (v.nz) v.nz.disconnect(); audio.voices.delete(r); }
 }
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => ensureAudio(), true);
 $('snd').addEventListener('click', (e) => { toggleSound(); e.currentTarget.blur(); });
@@ -1492,6 +1550,16 @@ function playLaunch(x, z) { if (!audio || !soundOn) return; noise(nearVol(x, z, 
 function playThump(r) { if (!audio || !soundOn) return; const v = r === player ? 0.5 : nearVol(r.x, r.z, 0.4); if (v > 0.03) tone(85, 0, 0.18, 'triangle', v); }
 
 /* ---------- loop ---------- */
+function swivel(r, dt) { // an office chair turns on its stem: the body swings into corners (bouncing past, then settling) and spins right round in a drift
+  if (!r.body) return;
+  const dh = r.lastH === undefined || !(dt > 0) ? 0 : angDiff(r.h - r.lastH); r.lastH = r.h;
+  if (!officeMode) { if (r.spinA) { r.spinA = 0; r.spinV = 0; r.turnS = 0; r.body.rotation.y = 0; } return; }
+  r.turnS = (r.turnS || 0) + (clamp(dh / Math.max(dt, 1e-3) / 2.2, -1.5, 1.5) - (r.turnS || 0)) * Math.min(1, 12 * dt); // how hard it is turning, -1.5..1.5
+  let a = r.spinA || 0, w = r.spinV || 0;
+  if (r.drifting && Math.abs(r.turnS) > 0.2) w = Math.sign(r.turnS) * 8; // sliding: it spins round and round
+  else { w += angDiff(r.turnS * 0.9 - a) * 70 * dt; w *= Math.exp(-5 * dt); } // otherwise a springy swing, a little overshoot, back to centre
+  a = angDiff(a + w * dt); r.spinA = a; r.spinV = w; r.body.rotation.y = a;
+}
 function update(dt) {
   const gridStill = state === 'menu' || state === 'lobby' || state === 'count';
   const inp = state === 'race' ? readInput() : { steer: 0, gas: false, brake: false, drift: false };
@@ -1540,7 +1608,9 @@ function update(dt) {
     r.mesh.visible = !r.gone && !(r.dead > 0);
     r.mesh.position.set(r.x, r.y, r.z);
     r.mesh.rotation.y = r.h + (r.drifting ? r.steer * 0.35 : 0);
+    swivel(r, dt);
   }
+  checkOvertakes();
   updateChaos(dt);
   if (online.on) sendState();
   updateAudio(dt);
