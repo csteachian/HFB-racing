@@ -2,7 +2,7 @@
 'use strict';
 const T = THREE;
 let LAPS = 3; // per course: a course can set `laps`
-const VERSION = '2026.12.05-b'; // shown on the menu and compared between players in an online lobby
+const VERSION = '2026.12.05-c'; // shown on the menu and compared between players in an online lobby
 const FAR = 18; // metres beyond the road edge where the player counts as off course (and crawls)
 const GRASS_MAX = 6; // seconds of continuous grass before the player counts as off course
 const GATES = 14; // checkpoints around the lap; gate 0 is the start line
@@ -336,7 +336,7 @@ const loadOffice = () => { try { return localStorage.getItem(OFFICE_KEY) === '1'
 let officeMode = loadOffice();
 // Chairs are quicker and skittish. The physics change applies to offline races only, so an online race stays fair
 // (everyone's kart there follows the normal rules); the chair looks, spinning and sounds apply everywhere.
-const CHAIR_KPH = 200, CHAIR_TOP = CHAIR_KPH / 3, CHAIR_BOOST = 58 * CHAIR_TOP / 40; // the speedo shows m/s x 3
+const CHAIR_KPH = 150, CHAIR_TOP = CHAIR_KPH / 3, CHAIR_BOOST = 58 * CHAIR_TOP / 40; // the speedo shows m/s x 3
 const chairPhysics = () => officeMode && !online.on;
 const OC = {
   plastic: new T.MeshLambertMaterial({ color: 0x2a2e38 }), trousers: new T.MeshLambertMaterial({ color: 0x27304a }),
@@ -451,10 +451,10 @@ function step(r, inp, dt) {
   r.speed = Math.max(r.speed, -10);
   r.steer += (inp.steer - r.steer) * Math.min(1, (ch ? 14 : 9) * dt); // chairs answer the wheel more sharply
   const drifting = inp.drift && r.speed > 16 && Math.abs(r.steer) > 0.25;
-  const rate = (drifting ? 2.8 : 2.0) * (ch ? 1.45 : 1) * (1 - 0.35 * Math.min(1, Math.abs(r.speed) / (ch ? 70 : 45)));
+  const rate = (drifting ? 2.8 : 2.0) * (ch ? 1.3 : 1) * (1 - 0.35 * Math.min(1, Math.abs(r.speed) / (ch ? CHAIR_TOP * 1.1 : 45)));
   r.h += r.steer * rate * Math.min(1, Math.abs(r.speed) / 10) * (r.speed < 0 ? -1 : 1) * dt;
   if (ch && !r.finished) { // erratic: the chair snakes about on its casters and now and then catches a wheel and swerves
-    const sp = Math.min(1, Math.abs(r.speed) / 60), ph = r.wobPh === undefined ? (r.wobPh = Math.random() * 100) : r.wobPh;
+    const sp = Math.min(1, Math.abs(r.speed) / (CHAIR_TOP * 0.9)), ph = r.wobPh === undefined ? (r.wobPh = Math.random() * 100) : r.wobPh;
     r.wob = (r.wob || 0) + dt * 6;
     r.h += (Math.sin(r.wob * 0.9 + ph) * 0.6 + Math.sin(r.wob * 1.7 + ph * 1.3) * 0.4) * 0.9 * sp * dt; // a weave of a few degrees, about once a second
     r.erT = (r.erT === undefined ? 1 + Math.random() * 3 : r.erT) - dt;
@@ -478,7 +478,7 @@ function bump(a, b, nx, nz, fa, fb) {
     if (!local) return;
     const fx = Math.sin(r.h), fz = Math.cos(r.h), rx = fz, rz = -fx;
     const fwd = wx * fx + wz * fz, lat = wx * rx + wz * rz, dh = clamp(Math.atan2(lat, Math.max(6, Math.abs(fwd))), -0.7, 0.7);
-    r.h += dh; r.speed = clamp((wx * Math.sin(r.h) + wz * Math.cos(r.h)) * 0.97, -10, chairPhysics() ? 110 : 70);
+    r.h += dh; r.speed = clamp((wx * Math.sin(r.h) + wz * Math.cos(r.h)) * 0.97, -10, chairPhysics() ? CHAIR_BOOST * 1.15 : 70);
     const side = px * rx + pz * rz; // + : hit on my right, so I am pushed round to the left
     r.yaw = clamp((r.yaw || 0) - side * closing * 0.09, -2.2, 2.2); r.steer *= 0.5;
   };
@@ -490,7 +490,11 @@ const BOT_POOL = ['Pixel', 'Dash', 'Murray', 'Nova', 'Rook', 'Turbo', 'Blaze', '
   'Pepper', 'Orbit', 'Quill', 'Sprocket', 'Falcon', 'Juno', 'Kodiak', 'Lyra', 'Moxie', 'Nitro', 'Onyx', 'Piston', 'Quasar', 'Riff', 'Skid', 'Tank', 'Ember', 'Flash', 'Gadget', 'Hawk',
   'Indy', 'Jett', 'Kestrel', 'Lotus', 'Mach', 'Nebula', 'Otto', 'Penny', 'Raven', 'Scout', 'Taz', 'Willow'];
 const shuffled = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const pickNames = (n) => shuffled(BOT_POOL).slice(0, n);
+// Chair mode: the opponents are office workers (offline races only: online, the host chooses the names everyone sees).
+const OFFICE_POOL = ['Barry', 'Louise', 'Derek', 'Linda', 'Gary', 'Sheila', 'Keith', 'Brenda', 'Colin', 'Janet', 'Trevor', 'Sandra', 'Clive', 'Maureen', 'Nigel', 'Pauline', 'Graham', 'Karen', 'Malcolm', 'Debbie',
+  'Stuart', 'Tracey', 'Neil', 'Wendy', 'Kevin', 'Beverley', 'Duncan', 'Carol', 'Roger', 'Denise', 'Alan', 'Susan', 'Terry', 'Yvonne', 'Martin', 'Jackie', 'Brian', 'Gillian', 'Ian', 'Hilary',
+  'Dennis', 'Margaret', 'Phil', 'Shirley', 'Dave', 'Jean', 'Steve', 'Pat', 'Howard', 'Valerie', 'Norman', 'Lorraine'];
+const pickNames = (n, office) => shuffled(office ? OFFICE_POOL : BOT_POOL).slice(0, n);
 // Three levels. base: top speed as a share of the player's 40 m/s. line: how much of a racing line (inside of corners) it takes.
 // pads: how far ahead it will steer for a boost pad. block / blockRange: how firmly and from how far it moves across to stop you
 // overtaking. drift: charges drift boosts in corners. catchUp: how much it slows/speeds to stay near you. turn: lane-change speed.
@@ -558,6 +562,7 @@ function toggleOffice() {
   officeMode = !officeMode;
   try { localStorage.setItem(OFFICE_KEY, officeMode ? '1' : '0'); } catch (e) { /* storage can be unavailable */ }
   racers.forEach((r) => setShape(r, r.shape));
+  if (!online.on) pickNames(racers.length - 1, officeMode).forEach((n, i) => { racers[i + 1].name = n; setTag(racers[i + 1], n); }); // new names straight away
   toast(officeMode ? 'OFFICE HOURS: everyone is on a chair. Do it again to go back.' : 'Back to proper karts.', 3200);
 }
 let secretBuf = '', titleTaps = [];
@@ -663,7 +668,7 @@ function checkLost(dt) {
 }
 function startRace(keep) { // keep: a restart of the same race, so the opponents (names, cars, levels) stay as they were
   if (!keep) {
-    if (!online.on) { const cars = randomCars(); pickNames(racers.length - 1).forEach((n, i) => { racers[i + 1].name = n; setTag(racers[i + 1], n); setShape(racers[i + 1], cars[i]); }); } // a fresh set of opponents each race
+    if (!online.on) { const cars = randomCars(); pickNames(racers.length - 1, officeMode).forEach((n, i) => { racers[i + 1].name = n; setTag(racers[i + 1], n); setShape(racers[i + 1], cars[i]); }); } // a fresh set of opponents each race
     assignBotSkills();
   }
   setShape(player, myCar);
@@ -1137,7 +1142,7 @@ function updateAudio(dt) {
     let v = audio.voices.get(r);
     if (!v) { v = makeVoice(); audio.voices.set(r, v); }
     // every control value is eased in code first, so speed changes, boosts and collisions glide instead of stepping
-    const sp = Math.min(1, Math.abs(r.speed) / (officeMode ? 70 : 45)), live = !r.gone && !quiet && !(r.dead > 0), ease = (k) => Math.min(1, k * dt);
+    const sp = Math.min(1, Math.abs(r.speed) / (officeMode ? CHAIR_TOP * 1.05 : 45)), live = !r.gone && !quiet && !(r.dead > 0), ease = (k) => Math.min(1, k * dt);
     v.sp += (sp - v.sp) * ease(5); v.boost += ((r.boost > 0 ? 1 : 0) - v.boost) * ease(4);
     if (v.office !== officeMode) { // switch the voice between the kart growl and the chair's squeaky, rattly roll
       v.office = officeMode; v.o1.type = officeMode ? 'triangle' : 'sawtooth'; v.o2.type = officeMode ? 'square' : 'triangle';
