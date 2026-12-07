@@ -176,16 +176,17 @@ dd{margin:0}
 <section class="overlay" id="menu">
   <div class="card">
     <h1>HFB <span>Racing</span></h1>
-    <p class="sub">Race five bots over two or three laps. Pick a course below, or import your own from Blender. Prototype build.</p>
+    <p class="sub">Race five bots over two or three laps. Pick a course below, or make your own in the course maker. Prototype build.</p>
     <div class="course" role="group" aria-label="Course">
       <span class="k">Course</span>
       <select class="field sel" id="picker" aria-label="Course"></select>
       <p class="blurb" id="coursemsg"></p>
       <div class="row">
-        <button class="ghost" id="pick" type="button">Import .glb track</button>
-        <span class="note">or drop one anywhere on the page</span>
+        <button class="ghost" id="maker" type="button">Make your own course</button>
+        <button class="ghost" id="pick" type="button">Import a course file</button>
+        <span class="note">Drop a .json or .glb course anywhere on the page</span>
       </div>
-      <input type="file" id="file" accept=".glb,.gltf,model/gltf-binary" hidden>
+      <input type="file" id="file" accept=".json,.glb,.gltf,model/gltf-binary,application/json" hidden>
     </div>
     <div class="course"><span class="k">Your car</span>
       <select class="field sel" id="carsel" aria-label="Your car"><option value="0">Classic</option><option value="1">Wedge</option><option value="2">Buggy</option><option value="3">Pickup</option><option value="4">Formula</option></select></div>
@@ -264,8 +265,8 @@ dd{margin:0}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
-<script src="net.js?v=2026.12.05-c"></script>
-<script src="game.js?v=2026.12.05-c"></script>
+<script src="net.js?v=2026.12.07-a"></script>
+<script src="game.js?v=2026.12.07-a"></script>
 
 </body>
 </html>

@@ -1,6 +1,6 @@
 # HFB Racing
 
-A 3D kart racer that runs in the browser. Eight built-in courses, a Normal and a Chaos race mode (obstacles and rockets), import your own track from Blender, a live minimap, engine sounds, and online races with friends.
+A 3D kart racer that runs in the browser. Eight built-in courses, a Normal and a Chaos race mode (obstacles and rockets), a course maker for drawing your own tracks, import tracks from Blender, a live minimap, engine sounds, and online races with friends.
 
 No build step: it is plain HTML and JavaScript.
 
@@ -74,9 +74,23 @@ It uses [PeerJS](https://peerjs.com) (WebRTC):
 - If PeerJS fails to load, the **Race online** button stays hidden and the rest of the game works normally.
 - The room creator is the referee. Other players can only change their own name and kart position; they cannot start races or change courses.
 
+## Make your own course
+
+Open **`course-maker.html`** (there is a *Make your own course* button on the game's menu). Click on the map to draw the track, drag the dots to add hills, pick a theme, and press **Drive it** to try it straight away. A checker tells you in plain words if the track is not ready (bends too sharp, road too close to itself, hills too steep). **Save my course** gives you a small `.json` file; drop it on the game page to race it. This is the easy way for students to make courses: see [COURSE-MAKER.md](COURSE-MAKER.md) for a guide to give them, the file format, and how a teacher adds courses to the shared list.
+
+Courses are plain text, in the same format as the built-in ones: `courses/courses.json` can list them directly (see below), so a course can be written by hand too.
+
 ## Adding courses
 
-Drop a Blender `.glb` into `courses/` and add one entry to `courses/courses.json`:
+A course can be written as data (no Blender) or built in Blender as a `.glb`. Both are listed in `courses/courses.json`, which is a list of entries (up to 40). Four example courses written as data are already in it: Blossom Park, Crystal Caverns, Windmill Flats and Dockyard Dash. The format is explained in [COURSE-MAKER.md](COURSE-MAKER.md); an entry looks like this:
+
+```json
+{ "id": "sunny-bay", "name": "Sunny Bay", "blurb": "One line about it.", "half": 10, "laps": 3,
+  "sky": "#7fc4e8", "ground": "#dcc88e", "fog": [140, 480], "dim": false, "pads": [0.12, 0.4, 0.66, 0.9],
+  "scenery": [["palm", 220], ["house", 30]], "ctrl": [[0, -100, 0], [120, -60, 2], [140, 60, 4], [0, 110, 2], [-120, 40, 0]] }
+```
+
+**From Blender:** drop a Blender `.glb` into `courses/` and add one entry to `courses/courses.json`:
 
 ```json
 {
@@ -91,7 +105,7 @@ Drop a Blender `.glb` into `courses/` and add one entry to `courses/courses.json
 }
 ```
 
-Only `file` is required. `id` is a short unique name, `sky` and `ground` are colours, and `half` is half the road width in metres (leave it out to measure it from the `Road` mesh), and `laps` is the race length (default 3). The course then appears in the course dropdown (under "From the courses folder") and in the online lobby, and everyone in a room loads the same file. Reload the page after changing the folder.
+Only `file` is required. (`fog: [near, far]` and `dim: true` work for `.glb` courses too.) `id` is a short unique name, `sky` and `ground` are colours, and `half` is half the road width in metres (leave it out to measure it from the `Road` mesh), and `laps` is the race length (default 3). The course then appears in the course dropdown (under "From the courses folder") and in the online lobby, and everyone in a room loads the same file. Reload the page after changing the folder.
 
 - `courses/lakeside-sprint.glb` is a working example. `tools/make_course_example.py` is the script that made it: edit its `CPS` list to reshape the track, run `python3 tools/make_course_example.py courses/my-track.glb`, and add it to the manifest.
 - Courses load only when the game is served over http(s). Opening `index.html` straight from disk shows the built-in courses only.
@@ -113,6 +127,8 @@ Only `file` is required. `id` is a short unique name, `sky` and `ground` are col
 | File | What it is |
 | --- | --- |
 | `index.html` | Page, styles and menus |
+| `course-maker.html` | The visual course maker for students (single page, no libraries) |
+| `COURSE-MAKER.md` | Guide for students and teachers, and the course file format |
 | `game.js` | The game: courses, physics, bots, minimap, sound, online flow |
 | `net.js` | PeerJS room adapter used for online racing |
 | `courses/` | Course files and the `courses.json` list |
@@ -139,6 +155,9 @@ node msim_p2p.js ../game.js ../net.js                                           
 node levels_sim.js ../game.js                                                         # wrong way, finish line, bot levels and names, restart
 node chaos_sim.js ../game.js                                                          # Chaos: obstacles, rockets, explosions, full races on all 8 courses
 node mchaos_p2p.js ../game.js ../net.js                                               # Chaos races online over PeerJS
+node office_sim.js ../game.js                                                         # the hidden office chair mode
+node maker_sim.js ../game.js                                                          # courses written as data, dropped files, the maker's draft, and that the maker and the game build the same track
+python3 maker_browser.py                                                             # optional: drives the course maker and the game in a real browser (needs playwright)
 ```
 
 `msim.js` and `mchaos.js` test the alternative room transport used on Claude's artifact pages and are not needed for GitHub Pages.

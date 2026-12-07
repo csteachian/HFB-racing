@@ -2,7 +2,7 @@
 'use strict';
 const T = THREE;
 let LAPS = 3; // per course: a course can set `laps`
-const VERSION = '2026.12.05-c'; // shown on the menu and compared between players in an online lobby
+const VERSION = '2026.12.07-a'; // shown on the menu and compared between players in an online lobby
 const FAR = 18; // metres beyond the road edge where the player counts as off course (and crawls)
 const GRASS_MAX = 6; // seconds of continuous grass before the player counts as off course
 const GATES = 14; // checkpoints around the lap; gate 0 is the start line
@@ -186,6 +186,13 @@ const SCN = {
   palm: { min: 7, max: 110, scale: [0.9, 1.5], parts: () => [[new T.CylinderGeometry(0.3, 0.5, 8, 6).translate(0, 4, 0), 0x8b6b3d], [new T.SphereGeometry(2.8, 7, 4).scale(1, 0.35, 1).translate(0, 8.4, 0), 0x2f8f4a]] },
   house: { min: 16, max: 110, scale: [0.9, 1.4], parts: () => [[new T.BoxGeometry(6, 3.6, 5).translate(0, 1.8, 0), 0xf2efe6], [new T.ConeGeometry(5, 2.2, 4).rotateY(Math.PI / 4).translate(0, 4.7, 0), 0x3a7ca5]] },
   tower: { min: 25, max: 90, scale: [1, 1.5], parts: () => [[new T.CylinderGeometry(2, 3, 22, 10).translate(0, 11, 0), 0xf1eee6], [new T.CylinderGeometry(2.3, 2.6, 4, 10).translate(0, 15, 0), 0xd2402f], [new T.CylinderGeometry(2.8, 2.8, 1.2, 10).translate(0, 22.6, 0), 0x2c303b], [new T.SphereGeometry(1.6, 8, 6).translate(0, 24, 0), 0xffe9a0, true]] },
+  bush: { min: 5, max: 90, scale: [0.8, 1.7], parts: () => [[new T.SphereGeometry(1.4, 8, 6).scale(1, 0.8, 1).translate(0, 0.9, 0), 0x3f8f4f]] },
+  blossom: { min: 8, max: 130, scale: [0.9, 1.6], parts: () => [[new T.CylinderGeometry(0.35, 0.5, 3.4).translate(0, 1.7, 0), 0x5a3b26], [new T.SphereGeometry(2.8, 8, 6).translate(0, 5.2, 0), 0xf2a7c3], [new T.SphereGeometry(1.9, 8, 6).translate(1.6, 6.6, 0.5), 0xf7c6da]] },
+  crystal: { min: 6, max: 140, scale: [0.8, 2.6], parts: () => [[new T.ConeGeometry(1.1, 5, 5).translate(0, 2.5, 0), 0x6fe3ff, true], [new T.ConeGeometry(0.7, 3, 5).translate(1.3, 1.5, 0.5), 0xa58bff, true]] },
+  windmill: { min: 30, max: 160, scale: [1, 1.4], parts: () => [[new T.CylinderGeometry(1.6, 2.6, 14, 8).translate(0, 7, 0), 0xf1eee6], [new T.ConeGeometry(2.3, 2.6, 8).translate(0, 15.3, 0), 0x8a3b2e], [new T.BoxGeometry(0.5, 13, 0.15).translate(0, 14, 2.1), 0xd9d2c0], [new T.BoxGeometry(13, 0.5, 0.15).translate(0, 14, 2.1), 0xd9d2c0]] },
+  tyres: { min: 4, max: 40, scale: [0.8, 1.3], parts: () => [[new T.CylinderGeometry(0.9, 0.9, 0.5, 10).translate(0, 0.25, 0), 0x14171f], [new T.CylinderGeometry(0.9, 0.9, 0.5, 10).translate(0.15, 0.75, 0), 0x2c303b], [new T.CylinderGeometry(0.9, 0.9, 0.5, 10).translate(-0.1, 1.25, 0.1), 0x14171f]] },
+  cone: { min: 3, max: 30, scale: [0.8, 1.2], parts: () => [[new T.ConeGeometry(0.45, 1.2, 8).translate(0, 0.7, 0), 0xff7a1a], [new T.BoxGeometry(1, 0.1, 1).translate(0, 0.05, 0), 0xf1eee6]] },
+  crate: { min: 4, max: 50, scale: [0.8, 1.6], parts: () => [[new T.BoxGeometry(2, 2, 2).translate(0, 1, 0), 0xb08a55]] },
   lamp: { along: 38, parts: () => [[new T.CylinderGeometry(0.15, 0.2, 7).translate(0, 3.5, 0), 0x2c303b], [new T.SphereGeometry(0.55, 8, 6).translate(0, 7.2, 0), 0xffe9a0, true]] },
 };
 function addScenery(c) {
@@ -711,7 +718,8 @@ function describe() {
   const sv = loadRec(false); if (sv.lap && current === loadedCourse) m.textContent += ` Your best: lap ${fmt(sv.lap)}${sv.race ? ', race ' + fmt(sv.race) : ''}.`;
 }
 function fillSelect(sel, withImported) {
-  const groups = [['Built-in', COURSES.filter((c) => !c.gltf)], ['From the courses folder', COURSES.filter((c) => c.gltf)]];
+  const groups = [['Built-in', COURSES.filter((c) => !c.fromFile)], ['From the courses folder', COURSES.filter((c) => c.fromFile && !c.mine)]];
+  if (withImported) groups.push(['Your courses', COURSES.filter((c) => c.mine)]); // made in the course maker or dropped on the page; not offered in online rooms
   if (withImported && imported) groups.push(['Imported file', [{ id: 'imported', name: imported.name }]]);
   const used = groups.filter((g) => g[1].length); sel.textContent = '';
   for (const [label, list] of used) {
@@ -737,8 +745,17 @@ function selectCourse(id) {
   if (id === 'imported') { if (imported) loadImported(imported.data, () => finishSelect('imported')); return; }
   buildCourse(COURSES.find((c) => c.id === id)); finishSelect(id);
 }
+function importCourseJson(file) { // a course written as data (made in the course maker)
+  file.arrayBuffer().then((buf) => {
+    let m; try { m = JSON.parse(new TextDecoder().decode(buf)); } catch (e) { fail('That course file is not valid. Save it again from the course maker.'); return; }
+    if (Array.isArray(m)) m = m[0];
+    const c = cleanDefinition(m, file.name); if (!c) { fail('That course file is not right: it needs a list of at least 4 points (ctrl) making a track at least 250 m long.'); return; }
+    c.mine = true; addCustomCourse(c); renderPicker(); selectCourse(c.id);
+  }).catch(() => fail('Could not open that file.'));
+}
 function importFile(file) {
   if (state !== 'menu' || !file) return;
+  if (/\.json$/i.test(file.name || '')) { importCourseJson(file); return; }
   file.arrayBuffer().then((buf) => {
     const data = new Uint8Array(buf)[0] === 0x7b ? new TextDecoder().decode(buf) : buf; // .gltf JSON or .glb binary
     loadImported(data, (info) => {
@@ -748,15 +765,56 @@ function importFile(file) {
   }).catch(() => fail('Could not open that file.'));
 }
 $('pick').addEventListener('click', () => $('file').click());
+if ($('maker')) $('maker').addEventListener('click', () => { window.location.href = 'course-maker.html'; });
 $('file').addEventListener('change', (e) => { importFile(e.target.files[0]); e.target.value = ''; });
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => { e.preventDefault(); importFile(e.dataTransfer.files[0]); });
 
 /* ---------- courses from files: courses/courses.json lists .glb tracks that appear next to the built-in ones ---------- */
 const hexNum = (v, dflt) => (typeof v === 'string' && /^#?[0-9a-f]{6}$/i.test(v) ? parseInt(v.replace('#', ''), 16) : dflt);
+const fogOf = (v) => (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && isFinite(n)) && v[0] >= 10 && v[1] > v[0] && v[1] <= 2500 ? [v[0], v[1]] : undefined);
+/* A course can be written as plain data, no Blender needed. The built-in courses are written this way too:
+   { id, name, blurb, half, laps, sky, ground, fog: [near, far], dim, pads: [0.1, 0.4, ...], scenery: [['pine', 200], ...],
+     ctrl: [[x, z, height], ...] }   x and z are metres on the map, height is metres above the ground (optional, 0 or more).
+   Used for entries in courses/courses.json, for a .json file dropped on the page, and for a draft saved by course-maker.html. */
+function cleanDefinition(m, why) {
+  const bad = (msg) => { console.warn((why || 'course') + ': ' + msg); return null; };
+  if (!m || typeof m !== 'object' || !Array.isArray(m.ctrl)) return bad('no ctrl list of points');
+  if (m.ctrl.length < 4 || m.ctrl.length > 200) return bad('ctrl needs between 4 and 200 points');
+  const ctrl = [];
+  for (const p of m.ctrl) {
+    if (!Array.isArray(p) || p.length < 2 || !p.slice(0, 3).every((v) => typeof v === 'number' && isFinite(v))) return bad('every point in ctrl must be [x, z] or [x, z, height]');
+    ctrl.push([clamp(p[0], -1000, 1000), clamp(p[1], -1000, 1000), clamp(p[2] || 0, 0, 120)]);
+  }
+  const scale = Number(m.scale) > 0 ? clamp(Number(m.scale), 0.3, 3) : 1;
+  const len = new T.CatmullRomCurve3(ctrl.map(([x, z, y]) => new T.Vector3(x * scale, y * scale, z * scale)), true, 'catmullrom', 0.5).getLength();
+  if (!(len >= 250)) return bad('the track is only ' + Math.round(len) + ' m long; it needs at least 250 m');
+  const id = String(m.id || m.name || 'course').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
+  if (!id || id === 'imported') return bad('needs an id');
+  const pads = Array.isArray(m.pads) ? m.pads.filter((f) => typeof f === 'number' && f >= 0 && f < 1).slice(0, 16) : [0.13, 0.37, 0.58, 0.78];
+  let scenery; // left out: a plain pine forest. [] means no scenery at all.
+  if (Array.isArray(m.scenery)) scenery = m.scenery.filter((e) => Array.isArray(e) && SCN[e[0]] && typeof e[1] === 'number').slice(0, 12).map((e) => [e[0], clamp(Math.round(e[1]), 0, 600)]);
+  return { id, name: String(m.name || id).slice(0, 24), blurb: String(m.blurb || 'A course made by you.').slice(0, 140), half: Number(m.half) > 0 ? clamp(Number(m.half), 4, 30) : 10,
+    laps: Number.isInteger(m.laps) ? clamp(m.laps, 1, 9) : 3, scale, sky: hexNum(m.sky, COURSES[0].sky), ground: hexNum(m.ground, COURSES[0].ground), fog: fogOf(m.fog), dim: !!m.dim, pads, scenery, ctrl, fromFile: true };
+}
+function addCustomCourse(c) { // a course the player made or was given: it never replaces a built-in one
+  const old = COURSES.findIndex((x) => x.id === c.id);
+  if (old >= 0 && !COURSES[old].fromFile) c.id = (c.id + '-mine').slice(0, 24);
+  const i = COURSES.findIndex((x) => x.id === c.id);
+  if (i >= 0) COURSES[i] = c; else COURSES.push(c);
+  return c;
+}
+function loadDraft() { // course-maker.html saves its current course here so "Drive it" can open the game on it
+  try {
+    const raw = localStorage.getItem('hfbracing-draft'); if (!raw) return;
+    const c = cleanDefinition(JSON.parse(raw), 'draft'); if (!c) return;
+    c.id = 'draft'; c.name = (c.name + ' (draft)').slice(0, 30); c.mine = true; addCustomCourse(c);
+  } catch (e) { /* no draft, or storage unavailable */ }
+}
 function loadCourseFile(m) {
   return new Promise((resolve) => {
     const none = () => resolve(null);
+    if (m && typeof m === 'object' && Array.isArray(m.ctrl)) { const c = cleanDefinition(m, 'courses.json'); return c ? resolve(c) : none(); } // a course written as data
     if (!m || typeof m.file !== 'string' || !/^[\w .-]+\.(glb|gltf)$/i.test(m.file) || m.file.includes('..')) return none();
     const id = String(m.id || m.file.replace(/\.(glb|gltf)$/i, '')).toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 24);
     if (!id || id === 'imported' || COURSES.some((c) => c.id === id)) return none();
@@ -766,7 +824,7 @@ function loadCourseFile(m) {
         let cps = 0; gltf.scene.traverse((o) => { if (!o.isMesh && CP_RE.test(o.name || '')) cps++; });
         if (cps < 4) { console.warn('courses/' + m.file + ': needs at least 4 empties named CP, CP.001 ...'); return none(); }
         resolve({ id, name: String(m.name || id).slice(0, 24), blurb: String(m.blurb || `${cps} control points.`).slice(0, 140),
-          sky: hexNum(m.sky, COURSES[0].sky), ground: hexNum(m.ground, COURSES[0].ground), half: Number(m.half) > 0 ? Number(m.half) : 0, laps: Number.isInteger(m.laps) ? clamp(m.laps, 1, 9) : 3, gltf });
+          sky: hexNum(m.sky, COURSES[0].sky), ground: hexNum(m.ground, COURSES[0].ground), half: Number(m.half) > 0 ? Number(m.half) : 0, laps: Number.isInteger(m.laps) ? clamp(m.laps, 1, 9) : 3, fog: fogOf(m.fog), dim: !!m.dim, fromFile: true, gltf });
       }, () => { console.warn('courses/' + m.file + ' could not be read'); none(); });
     }).catch(() => { console.warn('courses/' + m.file + ' could not be loaded'); none(); });
   });
@@ -777,7 +835,7 @@ async function loadCourseFiles() {
     if (!THREE.GLTFLoader || !window.location || !/^https?:$/.test(window.location.protocol)) return; // needs a web server; skipped on file://
     const res = await fetch('courses/courses.json'); if (!res.ok) return;
     const list = await res.json(); if (!Array.isArray(list)) return;
-    for (const c of await Promise.all(list.slice(0, 12).map(loadCourseFile))) if (c && !COURSES.some((x) => x.id === c.id)) COURSES.push(c);
+    for (const c of await Promise.all(list.slice(0, 40).map(loadCourseFile))) if (c && !COURSES.some((x) => x.id === c.id)) COURSES.push(c);
     renderPicker(); refreshLobby();
   } catch (e) { /* no courses folder: built-in courses only */ }
 }
@@ -897,7 +955,7 @@ async function joinRoom(raw, create) {
       msg(c === 'nohost' ? 'No room with that code. Check it and try again.' : c === 'full' ? 'That room is full (6 players).' : c === 'taken' ? 'That code is already in use. Press Create room again.' : 'Could not connect to the room. Try again.', true); return;
     }
     const nick = myNick(); try { localStorage.setItem('hfbracing-nick', nick); } catch (e) { /* storage can be unavailable */ }
-    const startCourse = builtIn(loadedCourse) ? loadedCourse : COURSES[0].id;
+    const startCourse = builtIn(loadedCourse) && !builtIn(loadedCourse).mine ? loadedCourse : COURSES[0].id;
     room.presence(create ? { nick, car: myCar, ver: VERSION, creator: true, race: { n: 0, phase: 'lobby', course: startCourse, chaos: false, seed: 0, roster: [] } } : { nick, car: myCar, ver: VERSION });
     for (let i = 0; i < 30 && !room.peers().some((p) => p.isMe); i++) await wait(100);
     if (!create && !p2p) {
@@ -1665,7 +1723,8 @@ function updateHud() {
   drawMap();
 }
 let last = performance.now();
-assignSolo(); buildCourse(COURSES[0]); resetRacers(); buildMap(); renderPicker(); describe(); probeRoom(); loadCourseFiles();
+loadDraft(); assignSolo(); buildCourse(COURSES[0]); resetRacers(); buildMap(); renderPicker(); describe(); probeRoom(); loadCourseFiles();
+if (window.location && /[?&]draft\b/.test(window.location.search || '') && COURSES.some((c) => c.id === 'draft')) selectCourse('draft'); // the course maker's "Drive it" button
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; tNow = now;
   update(dt); updateCamera(dt); updateHud();
